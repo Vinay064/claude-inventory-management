@@ -8,6 +8,55 @@
     <div v-if="loading" class="loading">{{ t('common.loading') }}</div>
     <div v-else-if="error" class="error">{{ error }}</div>
     <div v-else>
+      <div v-if="restockingOrders.length > 0" class="restocking-section">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Restocking Orders</h3>
+            <span class="count-badge">{{ restockingOrders.length }}</span>
+          </div>
+          <div class="table-container">
+            <table class="orders-table restocking-table">
+              <thead>
+                <tr>
+                  <th class="col-order-number">Order #</th>
+                  <th class="col-warehouse">Warehouse</th>
+                  <th class="col-items">Items</th>
+                  <th class="col-value">Total Cost</th>
+                  <th class="col-date">Date Placed</th>
+                  <th class="col-status">Status</th>
+                  <th class="col-date">Earliest Delivery</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="order in restockingOrders" :key="order.id">
+                  <td class="col-order-number"><strong>{{ order.order_number }}</strong></td>
+                  <td class="col-warehouse">{{ order.warehouse }}</td>
+                  <td class="col-items">
+                    <details class="items-details">
+                      <summary class="items-summary">
+                        {{ order.items.length }} item{{ order.items.length !== 1 ? 's' : '' }}
+                      </summary>
+                      <div class="items-dropdown">
+                        <div v-for="item in order.items" :key="item.item_sku" class="item-entry">
+                          <span class="item-name">{{ item.item_name }}</span>
+                          <span class="item-meta">{{ item.quantity }} units @ {{ currencySymbol }}{{ item.unit_cost.toFixed(2) }} &middot; {{ item.lead_time_days }}-day lead time</span>
+                        </div>
+                      </div>
+                    </details>
+                  </td>
+                  <td class="col-value"><strong>{{ currencySymbol }}{{ order.total_cost.toLocaleString() }}</strong></td>
+                  <td class="col-date">{{ formatDate(order.created_date) }}</td>
+                  <td class="col-status">
+                    <span class="badge warning">{{ order.status }}</span>
+                  </td>
+                  <td class="col-date">{{ getEarliestDelivery(order) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="stats-grid">
         <div class="stat-card success">
           <div class="stat-label">{{ t('status.delivered') }}</div>
@@ -95,6 +144,7 @@ export default {
     const loading = ref(true)
     const error = ref(null)
     const orders = ref([])
+    const restockingOrders = ref([])
 
     // Use shared filters
     const {
@@ -109,7 +159,10 @@ export default {
       try {
         loading.value = true
         const filters = getCurrentFilters()
-        const fetchedOrders = await api.getOrders(filters)
+        const [fetchedOrders, fetchedRestockingOrders] = await Promise.all([
+          api.getOrders(filters),
+          api.getRestockingOrders()
+        ])
 
         // Sort orders by order_date (earliest first)
         orders.value = fetchedOrders.sort((a, b) => {
@@ -117,6 +170,8 @@ export default {
           const dateB = new Date(b.order_date)
           return dateA - dateB
         })
+
+        restockingOrders.value = fetchedRestockingOrders
       } catch (err) {
         error.value = 'Failed to load orders: ' + err.message
       } finally {
@@ -153,6 +208,16 @@ export default {
       })
     }
 
+    const getEarliestDelivery = (order) => {
+      if (!order.items || order.items.length === 0) return '—'
+      const validDates = order.items
+        .map(item => new Date(item.expected_delivery))
+        .filter(d => !isNaN(d.getTime()))
+      if (validDates.length === 0) return '—'
+      const latest = new Date(Math.max(...validDates.map(d => d.getTime())))
+      return formatDate(latest.toISOString().slice(0, 10))
+    }
+
     onMounted(loadOrders)
 
     return {
@@ -160,9 +225,11 @@ export default {
       loading,
       error,
       orders,
+      restockingOrders,
       getOrdersByStatus,
       getOrderStatusClass,
       formatDate,
+      getEarliestDelivery,
       currencySymbol,
       translateProductName,
       translateCustomerName
@@ -275,5 +342,33 @@ export default {
 .item-meta {
   font-size: 0.813rem;
   color: #64748b;
+}
+
+/* Restocking section */
+.restocking-section {
+  margin-bottom: 1.5rem;
+}
+
+.restocking-section .card-title {
+  color: #2563eb;
+}
+
+.restocking-table .col-warehouse {
+  width: 150px;
+}
+
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 9999px;
+  margin-left: 0.5rem;
 }
 </style>

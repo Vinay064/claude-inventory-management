@@ -2,7 +2,20 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
 from pydantic import BaseModel
+from datetime import date, timedelta
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
+
+# In-memory store for restocking orders (created via API)
+restocking_orders: list = []
+
+# Lead time in days by product category
+CATEGORY_LEAD_TIMES = {
+    'circuit boards': 14,
+    'sensors': 10,
+    'actuators': 12,
+    'controllers': 14,
+    'power supplies': 8,
+}
 
 app = FastAPI(title="Factory Inventory Management System")
 
@@ -118,6 +131,31 @@ class CreatePurchaseOrderRequest(BaseModel):
     quantity: int
     unit_cost: float
     expected_delivery_date: str
+    notes: Optional[str] = None
+
+class RestockingOrderItem(BaseModel):
+    item_sku: str
+    item_name: str
+    category: str
+    quantity: int
+    unit_cost: float
+    lead_time_days: int
+    expected_delivery: str
+
+class RestockingOrder(BaseModel):
+    id: str
+    order_number: str
+    items: List[RestockingOrderItem]
+    total_cost: float
+    status: str
+    created_date: str
+    warehouse: str
+    notes: Optional[str] = None
+
+class CreateRestockingOrderRequest(BaseModel):
+    items: List[dict]
+    total_cost: float
+    warehouse: str
     notes: Optional[str] = None
 
 # API endpoints
@@ -303,6 +341,47 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.get("/api/restocking-orders", response_model=List[RestockingOrder])
+def get_restocking_orders():
+    """Get all submitted restocking orders"""
+    return restocking_orders
+
+@app.post("/api/restocking-orders", response_model=RestockingOrder)
+def create_restocking_order(request: CreateRestockingOrderRequest):
+    """Submit a new restocking order. Lead time is determined by product category."""
+    today = date.today()
+    order_id = f"rst-{len(restocking_orders) + 1:04d}"
+    order_number = f"RST-{len(restocking_orders) + 1:04d}"
+
+    # Build order items with lead times and expected delivery dates
+    order_items = []
+    for item in request.items:
+        category_key = item.get('category', '').lower()
+        lead_time = CATEGORY_LEAD_TIMES.get(category_key, 10)
+        expected_delivery = (today + timedelta(days=lead_time)).isoformat()
+        order_items.append(RestockingOrderItem(
+            item_sku=item['item_sku'],
+            item_name=item['item_name'],
+            category=item['category'],
+            quantity=item['quantity'],
+            unit_cost=item['unit_cost'],
+            lead_time_days=lead_time,
+            expected_delivery=expected_delivery,
+        ))
+
+    new_order = RestockingOrder(
+        id=order_id,
+        order_number=order_number,
+        items=order_items,
+        total_cost=round(request.total_cost, 2),
+        status="Processing",
+        created_date=today.isoformat(),
+        warehouse=request.warehouse,
+        notes=request.notes,
+    )
+    restocking_orders.append(new_order.model_dump())
+    return new_order
 
 if __name__ == "__main__":
     import uvicorn

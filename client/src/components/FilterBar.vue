@@ -102,18 +102,14 @@ export default {
 
 <style scoped>
 .filters-bar {
-  background: #f8fafc;
+  background: #fff;
   border-bottom: 1px solid #e2e8f0;
-  padding: 0.75rem 0;
-  position: sticky;
-  top: 70px;
-  z-index: 90;
+  padding: 14px 28px;
 }
 
 .filters-container {
-  max-width: 1600px;
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 0 2rem;
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -185,6 +181,11 @@ export default {
 .reset-filters-btn:disabled {
   opacity: 0.3;
   cursor: not-allowed;
+}
+
+.reset-filters-btn:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
 }
 
 .reset-filters-btn svg {
